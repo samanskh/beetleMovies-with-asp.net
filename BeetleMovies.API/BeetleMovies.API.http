@@ -1,0 +1,26 @@
+@baseUrl = http://localhost:5228
+
+GET {{baseUrl}}/movies
+
+###
+
+GET {{baseUrl}}/movies?movieName=coco
+
+###
+
+GET {{baseUrl}}/movies/3/directors
+
+###
+
+POST {{baseUrl}}/movies
+Content-Type: application/json
+
+{
+  "title": "Portfolio test",
+  "year": 2026,
+  "rating": 8
+}
+
+###
+
+GET {{baseUrl}}/openapi/v1.json

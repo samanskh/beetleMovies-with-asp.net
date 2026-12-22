@@ -1,51 +1,35 @@
-using System.Net;
-using AutoMapper;
 using BeetleMovies.API.DBContexts;
-using BeetleMovies.API.DTOs;
-using BeetleMovies.API.EndpointHandlers;
-using BeetleMovies.API.Entities;
 using BeetleMovies.API.Extensions;
-using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-namespace BeetleMovies.API
+namespace BeetleMovies.API;
+
+public class Program
 {
-    public class Program
+    public static async Task Main(string[] args)
     {
-        public static void Main(string[] args)
+        var builder = WebApplication.CreateBuilder(args);
+        builder.Services.AddDbContext<BeetleMoviesContext>(options =>
+            options.UseSqlite(builder.Configuration.GetConnectionString("BeetleMovieStr")));
+        builder.Services.AddProblemDetails();
+        builder.Services.AddOpenApi();
+        builder.Services.AddValidation();
+        builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
+
+        var app = builder.Build();
+        app.UseExceptionHandler();
+        app.UseStatusCodePages();
+
+        if (app.Environment.IsDevelopment())
         {
-            var builder = WebApplication.CreateBuilder(args);
-            builder.Services.AddDbContext<BeetleMoviesContext>(
-                o => o.UseSqlite(builder.Configuration["ConnectionStrings:BeetleMovieStr"])
-            );
-
-            builder.Services.AddAutoMapper(AppDomain.CurrentDomain.GetAssemblies());
-
-            builder.Services.AddProblemDetails();
-            
-            var app = builder.Build();
-
-            if(!app.Environment.IsDevelopment()){
-            app.UseExceptionHandler(configureaplicationBuilder =>
-            {
-                configureaplicationBuilder.Run(async context =>
-                {
-                    context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-                    context.Response.ContentType = "text/html";
-                    await context.Response.WriteAsync("An unexpected problem happened.");
-                }
-            );
-            });
-            }
-
-            app.RegisterMoviesEndpoints();
-            app.RegisterDirectorsEndpoints();
-        
-            
-
-            app.Run();
+            await using var scope = app.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<BeetleMoviesContext>();
+            await context.Database.MigrateAsync();
+            app.MapOpenApi();
         }
-    }
 
+        app.RegisterMoviesEndpoints();
+        app.RegisterDirectorsEndpoints();
+        await app.RunAsync();
+    }
 }
