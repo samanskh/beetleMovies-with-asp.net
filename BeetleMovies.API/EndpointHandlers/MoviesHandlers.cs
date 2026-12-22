@@ -1,5 +1,3 @@
-using System;
-using AutoMapper;
 using BeetleMovies.API.DBContexts;
 using BeetleMovies.API.DTOs;
 using BeetleMovies.API.Entities;
@@ -11,92 +9,80 @@ namespace BeetleMovies.API.EndpointHandlers;
 
 public static class MoviesHandlers
 {
-    public static async Task<Results<NoContent,Ok<IEnumerable<MovieDTO>>>>  GetMoviesAsync(
+    public static async Task<Results<NoContent, Ok<IEnumerable<MovieDTO>>>> GetMoviesAsync(
         BeetleMoviesContext context,
-        IMapper mapper ,
-        ILogger<MovieDTO> logger,
-        [FromQuery(Name = "movieName")] string? title)
-            {
-                var movieEntity = await context.Movies
-                                               .Where(x => title == null || x.Title.ToLower().Contains(title.ToLower()))
-                                               .ToListAsync();
-                
-                if(movieEntity.Count <= 0 || movieEntity == null)
-                {
-                    logger.LogInformation($"the title that is not found :{title}");
-                    return TypedResults.NoContent();
-                }
-                else
-                {
-                    logger.LogInformation($"the title is :{movieEntity[0].Title}");
-                    return TypedResults.Ok(mapper.Map<IEnumerable<MovieDTO>>(movieEntity));
-                }
-            }
-    public static async Task<CreatedAtRoute<MovieDTO>> CreateMoviesAsync (
-                BeetleMoviesContext context,
-                IMapper mapper,
-                [FromBody] MovieForCreatingDTO movieForCreatingDTO)
-            {
-                var movie = mapper.Map<Movie>(movieForCreatingDTO);
-                context.Add(movie);
-                await context.SaveChangesAsync();
+        [FromQuery(Name = "movieName")] string? title,
+        CancellationToken cancellationToken)
+    {
+        var movies = context.Movies.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            var search = title.Trim().ToLowerInvariant();
+            movies = movies.Where(movie => movie.Title.ToLower().Contains(search));
+        }
 
-                var movieToReturn = mapper.Map<MovieDTO>(movie);
+        var matches = await movies.OrderBy(movie => movie.Id).ToListAsync(cancellationToken);
+        if (matches.Count == 0)
+        {
+            return TypedResults.NoContent();
+        }
+        return TypedResults.Ok(matches.Select(ToMovieDTO));
+    }
 
-                return TypedResults.CreatedAtRoute(movieToReturn,"GetMovies",new {moviesId = movieToReturn.Id});
+    public static async Task<Results<NotFound, Ok<MovieDTO>>> GetMoviesById(
+        BeetleMoviesContext context, int moviesId, CancellationToken cancellationToken)
+    {
+        var movie = await context.Movies.AsNoTracking()
+            .SingleOrDefaultAsync(movie => movie.Id == moviesId, cancellationToken);
+        if (movie == null)
+        {
+            return TypedResults.NotFound();
+        }
+        return TypedResults.Ok(ToMovieDTO(movie));
+    }
 
+    public static async Task<CreatedAtRoute<MovieDTO>> CreateMoviesAsync(
+        BeetleMoviesContext context, MovieForCreatingDTO request, CancellationToken cancellationToken)
+    {
+        var movie = new Movie { Title = request.Title.Trim(), Year = request.Year, Rating = request.Rating };
+        context.Movies.Add(movie);
+        await context.SaveChangesAsync(cancellationToken);
 
-            }
-    public static async Task<Results<NotFound,Ok>> UpdateMoviesAsync(
-                BeetleMoviesContext context,
-                IMapper mapper ,
-                int moviesId,
-                [FromBody] MovieForUpdatingDTO movieForUpdatingDTO)
-            {
-                var movie = await context.Movies.FirstOrDefaultAsync(x => x.Id == moviesId);
-                
-                if(movie == null)
-                {
-                    return TypedResults.NotFound();
-                }
-                mapper.Map(movieForUpdatingDTO, movie);
+        return TypedResults.CreatedAtRoute(ToMovieDTO(movie), "GetMovies", new { moviesId = movie.Id });
+    }
 
-                await context.SaveChangesAsync();
+    public static async Task<Results<NotFound, Ok>> UpdateMoviesAsync(
+        BeetleMoviesContext context, int moviesId, MovieForUpdatingDTO request, CancellationToken cancellationToken)
+    {
+        var title = request.Title.Trim();
+        var updated = await context.Movies.Where(movie => movie.Id == moviesId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(movie => movie.Title, title)
+                .SetProperty(movie => movie.Year, request.Year)
+                .SetProperty(movie => movie.Rating, request.Rating), cancellationToken);
 
-                return TypedResults.Ok();
-            }
+        if (updated == 0)
+        {
+            return TypedResults.NotFound();
+        }
+        return TypedResults.Ok();
+    }
 
-    public static async Task<Results<NotFound,NoContent>> DeleteMoviesAsync(
-                BeetleMoviesContext context,
-                int moviesId)
-            {
-                var movie = await context.Movies.FirstOrDefaultAsync(x => x.Id == moviesId);
-                
-                if(movie == null)
-                {
-                    return TypedResults.NotFound();
-                }
+    public static async Task<Results<NotFound, NoContent>> DeleteMoviesAsync(
+        BeetleMoviesContext context, int moviesId, CancellationToken cancellationToken)
+    {
+        var deleted = await context.Movies.Where(movie => movie.Id == moviesId)
+            .ExecuteDeleteAsync(cancellationToken);
 
-                context.Movies.Remove(movie);
+        if (deleted == 0)
+        {
+            return TypedResults.NotFound();
+        }
+        return TypedResults.NoContent();
+    }
 
-                await context.SaveChangesAsync();
-
-                return TypedResults.NoContent();
-            }
-    public static async Task<Results<NotFound,Ok<MovieDTO>>> GetMoviesById(
-            BeetleMoviesContext context,
-            IMapper mapper ,
-            ILogger<MovieDTO> logger,
-            int moviesId
-            )
-            {
-                var movieResult = await context.Movies.FirstOrDefaultAsync(x => x.Id == moviesId);
-                
-                if(movieResult == null)
-                {
-                    logger.LogInformation($"the movie that is not found :{moviesId}");
-                    return TypedResults.NotFound();
-                }
-                return TypedResults.Ok(mapper.Map<MovieDTO> (await context.Movies.FirstOrDefaultAsync(x => x.Id == moviesId)));
-            }
+    private static MovieDTO ToMovieDTO(Movie movie)
+    {
+        return new MovieDTO { Id = movie.Id, Title = movie.Title, Year = movie.Year, Rating = movie.Rating };
+    }
 }
